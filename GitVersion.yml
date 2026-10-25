@@ -1,0 +1,6 @@
+mode: ContinuousDelivery
+tag-prefix: 'v'
+branches:
+  main:
+    label: beta
+    is-main-branch: false
