@@ -30,6 +30,7 @@
 
   <ItemGroup>
     <Compile Include="ParameterIsSetToNullTests.cs" />
+    <Compile Include="ForceParamsTests.cs" />
     <Compile Include="PreserveAttributeArgumentForReflectionTests.cs" />
     <Compile Include="GenericMethodImplementationNamingTests.cs" />
     <Compile Include="ImportNestedTypeUsingStaticOuterClassTest.cs" />
