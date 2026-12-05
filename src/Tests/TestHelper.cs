@@ -155,7 +155,8 @@ namespace ObfuscarTests
             LanguageVersion languageVersion = LanguageVersion.Latest, bool useNetFramework = true,
             string targetFrameworkVersion = "net48",
             OptimizationLevel optimizationLevel = OptimizationLevel.Debug,
-            bool emitPdb = false)
+            bool emitPdb = false,
+            bool nativePdb = false)
         {
             string dllName = string.IsNullOrEmpty(suffix) ? name : name + suffix;
 
@@ -265,7 +266,7 @@ namespace ObfuscarTests
                 using (var pdbStream = File.Create(Path.ChangeExtension(fileName, "pdb")))
                 {
                     compilationResult = compilation.Emit(dllStream, pdbStream,
-                        options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
+                        options: new EmitOptions(debugInformationFormat: nativePdb ? DebugInformationFormat.Pdb : DebugInformationFormat.PortablePdb));
                 }
             }
             else
@@ -356,10 +357,11 @@ namespace ObfuscarTests
         public static Obfuscar.Obfuscator BuildAndObfuscate(string name, string suffix, string xml,
             bool hideStrings = false, LanguageVersion languageVersion = LanguageVersion.Latest, bool useNetFramework = true,
             OptimizationLevel optimizationLevel = OptimizationLevel.Debug,
-            bool emitPdb = false)
+            bool emitPdb = false,
+            bool nativePdb = false)
         {
             CleanInput();
-            BuildAssembly(name, suffix, languageVersion: languageVersion, useNetFramework: useNetFramework, optimizationLevel: optimizationLevel, emitPdb: emitPdb);
+            BuildAssembly(name, suffix, languageVersion: languageVersion, useNetFramework: useNetFramework, optimizationLevel: optimizationLevel, emitPdb: emitPdb, nativePdb: nativePdb);
             return Obfuscate(xml, hideStrings);
         }
 

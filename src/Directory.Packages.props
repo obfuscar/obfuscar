@@ -9,6 +9,7 @@
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.2" />
     <PackageVersion Include="NuGet.Versioning" Version="6.14.0" />
     <PackageVersion Include="System.Reflection.Metadata" Version="10.0.2" />
+    <PackageVersion Include="Microsoft.DiaSymReader" Version="3.0.0" />
     <PackageVersion Include="System.Runtime.Caching" Version="10.0.2" />
     <PackageVersion Include="System.ValueTuple" Version="4.6.1" />
     <PackageVersion Include="System.CommandLine" Version="2.0.2" />
