@@ -45,6 +45,7 @@
     <Compile Include="BamlTests.cs" />
     <Compile Include="CleanPoolTests.cs" />
     <Compile Include="CollectionExpressionTests.cs" />
+    <Compile Include="NullDefaultParameterTests.cs" />
     <Compile Include="CompilerGeneratedNestedTypeTests.cs" />
     <Compile Include="CustomAttributeTests.cs" />
     <Compile Include="CustomAttributeNamedArgumentTests.cs" />
