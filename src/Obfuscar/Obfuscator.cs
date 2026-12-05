@@ -212,6 +212,8 @@ namespace Obfuscar
                         {
                             LoggerService.Logger.LogDebug("Regenerating debug info for assembly: {0}", info.Name);
                             parameters.WriteSymbols = true;
+                            parameters.SymbolFileName = Path.ChangeExtension(fileName, "pdb");
+                            parameters.WriteLocalNames = Project.Settings.KeepLocalNamesInDebugInfo;
                         }
 
                         // Determine whether this assembly should be written in-place

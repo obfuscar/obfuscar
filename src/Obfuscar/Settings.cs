@@ -76,6 +76,7 @@ namespace Obfuscar
 
             XmlMapping = XmlConvert.ToBoolean(vars.GetValue("XmlMapping", "false"));
             RegenerateDebugInfo = XmlConvert.ToBoolean(vars.GetValue("RegenerateDebugInfo", "false"));
+            KeepLocalNamesInDebugInfo = XmlConvert.ToBoolean(vars.GetValue("KeepLocalNamesInDebugInfo", "false"));
             AnalyzeXaml = XmlConvert.ToBoolean(vars.GetValue("AnalyzeXaml", "false"));
             SkipGenerated = XmlConvert.ToBoolean(vars.GetValue("SkipGenerated", "false"));
             SkipSpecialName = XmlConvert.ToBoolean(vars.GetValue("SkipSpecialName", "false"));
@@ -86,6 +87,11 @@ namespace Obfuscar
         }
 
         public bool RegenerateDebugInfo { get; }
+
+        /// <summary>
+        /// Writes original local variable names into regenerated debug info. Off by default because they reveal the names obfuscation hides.
+        /// </summary>
+        public bool KeepLocalNamesInDebugInfo { get; }
 
         public string InPath { get; }
 

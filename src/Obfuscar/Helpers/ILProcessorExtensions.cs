@@ -27,6 +27,7 @@ namespace Obfuscar.Helpers
 
                 newInstruction.Offset = oldInstruction.Offset;
                 body.Instructions[oldIndex] = newInstruction;
+                body.ReplaceDebugAnchor(oldInstruction, newInstruction);
             }
 
             ReplaceInstructions(processor, oldToNewStringInstructions);

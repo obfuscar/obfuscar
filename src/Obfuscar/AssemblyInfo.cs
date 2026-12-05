@@ -851,8 +851,7 @@ namespace Obfuscar
 
             try
             {
-                bool readSymbols = project.Settings.RegenerateDebugInfo &&
-                                   System.IO.File.Exists(System.IO.Path.ChangeExtension(filename, "pdb"));
+                bool readSymbols = project.Settings.RegenerateDebugInfo;
                 var parameters = new MutableReaderParameters
                 {
                     ReadSymbols = readSymbols,

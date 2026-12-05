@@ -154,7 +154,8 @@ namespace ObfuscarTests
             string keyFile = null, bool delaySign = false, bool treatWarningsAsErrors = true,
             LanguageVersion languageVersion = LanguageVersion.Latest, bool useNetFramework = true,
             string targetFrameworkVersion = "net48",
-            OptimizationLevel optimizationLevel = OptimizationLevel.Debug)
+            OptimizationLevel optimizationLevel = OptimizationLevel.Debug,
+            bool emitPdb = false)
         {
             string dllName = string.IsNullOrEmpty(suffix) ? name : name + suffix;
 
@@ -257,7 +258,21 @@ namespace ObfuscarTests
                 }
             }
 
-            EmitResult compilationResult = compilation.Emit(fileName);
+            EmitResult compilationResult;
+            if (emitPdb)
+            {
+                using (var dllStream = File.Create(fileName))
+                using (var pdbStream = File.Create(Path.ChangeExtension(fileName, "pdb")))
+                {
+                    compilationResult = compilation.Emit(dllStream, pdbStream,
+                        options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
+                }
+            }
+            else
+            {
+                compilationResult = compilation.Emit(fileName);
+            }
+
             if (compilationResult.Success)
             {
                 return;
@@ -340,10 +355,11 @@ namespace ObfuscarTests
 
         public static Obfuscar.Obfuscator BuildAndObfuscate(string name, string suffix, string xml,
             bool hideStrings = false, LanguageVersion languageVersion = LanguageVersion.Latest, bool useNetFramework = true,
-            OptimizationLevel optimizationLevel = OptimizationLevel.Debug)
+            OptimizationLevel optimizationLevel = OptimizationLevel.Debug,
+            bool emitPdb = false)
         {
             CleanInput();
-            BuildAssembly(name, suffix, languageVersion: languageVersion, useNetFramework: useNetFramework, optimizationLevel: optimizationLevel);
+            BuildAssembly(name, suffix, languageVersion: languageVersion, useNetFramework: useNetFramework, optimizationLevel: optimizationLevel, emitPdb: emitPdb);
             return Obfuscate(xml, hideStrings);
         }
 
