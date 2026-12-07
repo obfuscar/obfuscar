@@ -375,8 +375,37 @@ namespace Obfuscar
                     unrenamedTypeReferences.Add(typeRef);
             }
 
+            CollectForwardedTypes();
+
             initialized = true;
         }
+
+        /// <summary>
+        /// Remembers the original name of every type this assembly forwards, so that renaming
+        /// the target can update the forwarder.
+        /// </summary>
+        private void CollectForwardedTypes()
+        {
+            ForwardedTypes = new List<ForwardedType>();
+            foreach (var exported in definition.MainModule.ExportedTypes)
+            {
+                var name = exported.Name;
+                var root = exported;
+                while (root.Scope is MutableExportedType parent)
+                {
+                    name = parent.Name + "/" + name;
+                    root = parent;
+                }
+
+                if (root.Scope is MutableAssemblyNameReference target)
+                {
+                    var fullName = string.IsNullOrEmpty(root.Namespace) ? name : root.Namespace + "." + name;
+                    ForwardedTypes.Add(new ForwardedType(exported, target.Name, fullName));
+                }
+            }
+        }
+
+        public List<ForwardedType> ForwardedTypes { get; private set; } = new List<ForwardedType>();
 
         private static MutableTypeReference GetDeclaringType(object member)
         {
@@ -391,6 +420,9 @@ namespace Obfuscar
         {
             if (definition?.CustomAttributes != null)
                 CollectCustomAttributeTypeReferences(definition.CustomAttributes, typerefs);
+
+            if (definition?.MainModule != null)
+                CollectCustomAttributeTypeReferences(definition.MainModule.CustomAttributes, typerefs);
 
             foreach (var typeDef in GetAllTypes())
             {
@@ -431,9 +463,13 @@ namespace Obfuscar
                 CollectTypeReferencesFromType(type.DeclaringType, typerefs);
 
             foreach (var iface in type.Interfaces)
+            {
                 CollectTypeReferencesFromType(iface.InterfaceType, typerefs);
+                CollectCustomAttributeTypeReferences(iface.CustomAttributes, typerefs);
+            }
 
             CollectCustomAttributeTypeReferences(type.CustomAttributes, typerefs);
+            CollectGenericParameterTypeReferences(type.GenericParameters, typerefs);
 
             foreach (var field in type.Fields)
             {
@@ -451,6 +487,8 @@ namespace Obfuscar
                 }
 
                 CollectCustomAttributeTypeReferences(method.CustomAttributes, typerefs);
+                CollectCustomAttributeTypeReferences(method.ReturnParameter?.CustomAttributes, typerefs);
+                CollectGenericParameterTypeReferences(method.GenericParameters, typerefs);
 
                 if (method.Body != null)
                 {
@@ -482,9 +520,33 @@ namespace Obfuscar
             }
         }
 
+        private void CollectGenericParameterTypeReferences(IEnumerable<MutableGenericParameter> parameters, HashSet<MutableTypeReference> typerefs)
+        {
+            foreach (var parameter in parameters)
+            {
+                CollectCustomAttributeTypeReferences(parameter.CustomAttributes, typerefs);
+                foreach (var constraint in parameter.Constraints)
+                {
+                    CollectTypeReferencesFromType(constraint.ConstraintType, typerefs);
+                    CollectCustomAttributeTypeReferences(constraint.CustomAttributes, typerefs);
+                }
+            }
+        }
+
+        private void CollectCallSiteTypeReferences(MutableCallSite callSite, HashSet<MutableTypeReference> typerefs)
+        {
+            CollectTypeReferencesFromType(callSite.ReturnType, typerefs);
+            foreach (var parameterType in callSite.ParameterTypes)
+                CollectTypeReferencesFromType(parameterType, typerefs);
+        }
+
         private void CollectInstructionTypeReferences(MutableInstruction instruction, HashSet<MutableTypeReference> typerefs)
         {
-            if (instruction?.Operand is MutableTypeReference typeRef)
+            if (instruction?.Operand is MutableCallSite callSite)
+            {
+                CollectCallSiteTypeReferences(callSite, typerefs);
+            }
+            else if (instruction?.Operand is MutableTypeReference typeRef)
             {
                 CollectTypeReferencesFromType(typeRef, typerefs);
             }
@@ -532,10 +594,14 @@ namespace Obfuscar
             if (arg == null)
                 return;
 
-            if (arg.Type?.FullName == "System.Type" && arg.Value is MutableTypeReference typeRef)
+            // The declared type is written out for enum values, so it has to follow renames too.
+            CollectTypeReferencesFromType(arg.Type, typerefs);
+
+            if (arg.Value is MutableTypeReference typeRef)
             {
                 CollectTypeReferencesFromType(typeRef, typerefs);
             }
+
 
             if (arg.Value is IEnumerable<MutableCustomAttributeArgument> arrayArgs)
             {
@@ -554,6 +620,19 @@ namespace Obfuscar
 
             if (type is MutableGenericParameter)
                 return;
+
+            if (type is MutableModifiedType modifiedType)
+            {
+                CollectTypeReferencesFromType(modifiedType.Modifier, typerefs);
+                CollectTypeReferencesFromType(modifiedType.ElementType, typerefs);
+                return;
+            }
+
+            if (type is MutableFunctionPointerType functionPointer)
+            {
+                CollectCallSiteTypeReferences(functionPointer.Signature, typerefs);
+                return;
+            }
 
             if (type.DeclaringType != null)
                 CollectTypeReferencesFromType(type.DeclaringType, typerefs);
@@ -586,6 +665,22 @@ namespace Obfuscar
 
             if (!typerefs.Contains(type))
                 typerefs.Add(type);
+        }
+
+        public sealed class ForwardedType
+        {
+            public ForwardedType(MutableExportedType entry, string targetAssembly, string originalFullName)
+            {
+                Entry = entry;
+                TargetAssembly = targetAssembly;
+                OriginalFullName = originalFullName;
+            }
+
+            public MutableExportedType Entry { get; }
+
+            public string TargetAssembly { get; }
+
+            public string OriginalFullName { get; }
         }
 
         private class Graph

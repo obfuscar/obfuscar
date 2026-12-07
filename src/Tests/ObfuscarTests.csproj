@@ -42,6 +42,7 @@
     <Compile Include="CleanPoolTests.cs" />
     <Compile Include="CollectionExpressionTests.cs" />
     <Compile Include="NullDefaultParameterTests.cs" />
+    <Compile Include="MetadataPreservationTests.cs" />
     <Compile Include="RegenerateDebugInfoTests.cs" />
     <Compile Include="FieldAccessLevelTests.cs" />
     <Compile Include="CompilerGeneratedNestedTypeTests.cs" />

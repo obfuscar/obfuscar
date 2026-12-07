@@ -1036,6 +1036,16 @@ namespace Obfuscar
                 }
 
                 UpdateMethodBodyTypeReferences(reference, oldTypeKey, newTypeKey);
+
+                foreach (var forwarded in reference.ForwardedTypes)
+                {
+                    if (forwarded.TargetAssembly == unrenamedTypeKey.Scope &&
+                        forwarded.OriginalFullName == unrenamedTypeKey.Fullname)
+                    {
+                        forwarded.Entry.Namespace = newTypeKey.Namespace;
+                        forwarded.Entry.Name = newTypeKey.Name;
+                    }
+                }
             }
 
             type.Namespace = newTypeKey.Namespace;
@@ -1374,6 +1384,14 @@ namespace Obfuscar
                     foreach (var attribute in evt.CustomAttributes)
                         yield return attribute;
 
+                foreach (var implementation in type.Interfaces)
+                    foreach (var attribute in implementation.CustomAttributes)
+                        yield return attribute;
+
+                foreach (var genericParameter in type.GenericParameters.Concat(type.Methods.SelectMany(m => m.GenericParameters)))
+                    foreach (var attribute in genericParameter.Constraints.SelectMany(c => c.CustomAttributes))
+                        yield return attribute;
+
                 foreach (var genericParameter in type.GenericParameters)
                     foreach (var attribute in genericParameter.CustomAttributes)
                         yield return attribute;
@@ -1382,6 +1400,10 @@ namespace Obfuscar
                 {
                     foreach (var attribute in method.CustomAttributes)
                         yield return attribute;
+
+                    if (method.ReturnParameter != null)
+                        foreach (var attribute in method.ReturnParameter.CustomAttributes)
+                            yield return attribute;
 
                     foreach (var parameter in method.Parameters)
                         foreach (var attribute in parameter.CustomAttributes)
