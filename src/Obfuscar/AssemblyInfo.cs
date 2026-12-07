@@ -25,6 +25,7 @@
 #endregion
 
 using System;
+using System.Reflection.PortableExecutable;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -946,6 +947,13 @@ namespace Obfuscar
 
             try
             {
+                if (IsMixedMode(filename))
+                {
+                    throw new ObfuscarException(
+                        "Mixed-mode assemblies (managed and native code, such as C++/CLI output) are not supported, " +
+                        "because the native code would be lost. Remove this module from the project:  " + filename);
+                }
+
                 bool readSymbols = project.Settings.RegenerateDebugInfo;
                 var parameters = new MutableReaderParameters
                 {
@@ -979,6 +987,17 @@ namespace Obfuscar
             {
                 throw new ObfuscarException("Unable to find assembly:  " + filename, e);
             }
+        }
+
+        // ReadyToRun and NGen images are not IL-only either, but their native code is a compiled copy
+        // of the IL, described by a managed native header, and can be dropped.
+        private static bool IsMixedMode(string filename)
+        {
+            using var pe = new PEReader(System.IO.File.OpenRead(filename));
+            var header = pe.PEHeaders.CorHeader;
+            return header != null &&
+                   (header.Flags & CorFlags.ILOnly) == 0 &&
+                   header.ManagedNativeHeaderDirectory.Size == 0;
         }
 
         private static bool IsFrameworkAssembly(string name)

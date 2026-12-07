@@ -98,6 +98,29 @@ namespace ObfuscarTests
             Assert.All(forwarded, name => Assert.Contains(name, defined));
         }
 
+        [Fact]
+        public void MixedModeAssembliesAreRejected()
+        {
+            TestHelper.CleanInput();
+            TestHelper.BuildAssembly("AssemblyForwardTarget");
+
+            // The tests cannot compile C++/CLI, so clear the IL-only flag of a managed assembly.
+            var path = Path.Combine(TestHelper.InputPath, "AssemblyForwardTarget.dll");
+            var image = File.ReadAllBytes(path);
+            int flags;
+            using (var pe = new PEReader(new MemoryStream(image)))
+            {
+                flags = pe.PEHeaders.CorHeaderStartOffset + 16;
+            }
+
+            image[flags] &= unchecked((byte)~(int)CorFlags.ILOnly);
+            File.WriteAllBytes(path, image);
+
+            var exception = Assert.Throws<Obfuscar.ObfuscarException>(() =>
+                TestHelper.Obfuscate(GetXml(TestHelper.OutputPath, "AssemblyForwardTarget")));
+            Assert.Contains("Mixed-mode", exception.Message);
+        }
+
         private static List<string> GetTypeNames(string path, bool exported)
         {
             using var pe = new PEReader(File.OpenRead(path));
