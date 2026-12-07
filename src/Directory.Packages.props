@@ -2,6 +2,15 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
+  <!--
+    LeXtudio.Metadata.Mutable ships inside the Obfuscar packages, so a release does not have to
+    wait for nuget.org to index it: when the submodule has been packed (its dist.all.bat), restore
+    can also take the package from there. The folder does not exist on a fresh clone or on CI.
+  -->
+  <PropertyGroup>
+    <LocalMetadataFeed>$(MSBuildThisFileDirectory)../ThirdParty/Metadata/artifacts/nuget</LocalMetadataFeed>
+    <RestoreAdditionalProjectSources Condition="Exists('$(LocalMetadataFeed)')">$(RestoreAdditionalProjectSources);$(LocalMetadataFeed)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="GitVersion.MsBuild" Version="6.5.1" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.2" />
