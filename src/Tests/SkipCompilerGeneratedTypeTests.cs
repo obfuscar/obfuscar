@@ -86,27 +86,22 @@ namespace ObfuscarTests
             string obfuscatedPath = Path.Combine(output, "testmvc6.dll");
             var obfuscatedAssembly = AssemblyDefinition.ReadAssembly(obfuscatedPath);
 
-            // With default behavior (SkipGenerated=false),
-            // compiler-generated types should be obfuscated
-            // Check if at least some compiler-generated types were obfuscated
-            bool someWereObfuscated = false;
-            foreach (var originalType in typesWithCompilerGeneratedAttrs)
-            {
-                // Try to find the original type in the obfuscated assembly
-                var obfuscatedType = obfuscatedAssembly.MainModule.GetTypes()
-                    .FirstOrDefault(t => t.FullName == originalType.FullName);
-                
-                // If the type is not found with the same name, it was obfuscated
-                if (obfuscatedType == null)
-                {
-                    someWereObfuscated = true;
-                    break;
-                }
-            }
-            
-            // By default, compiler-generated types should be processed/obfuscated like other types
-            Assert.True(someWereObfuscated, 
-                "With default settings, at least some compiler-generated types should be obfuscated");
+            // The top level compiler-generated types are attributes which the compiler embedded. They are
+            // recognized by name, so they keep it.
+            var obfuscatedNames = obfuscatedAssembly.MainModule.GetTypes().Select(t => t.FullName).ToList();
+            Assert.All(typesWithCompilerGeneratedAttrs, type => Assert.Contains(type.FullName, obfuscatedNames));
+
+            // By default, other compiler-generated types, such as nested state machines, are obfuscated.
+            var originalNested = NestedNames(originalAssembly.MainModule.GetTypes());
+            Assert.Contains(originalNested, name => name.Contains("d__"));
+            Assert.DoesNotContain(NestedNames(obfuscatedAssembly.MainModule.GetTypes()), name => name.Contains("d__"));
+        }
+
+        private static List<string> NestedNames(IEnumerable<TypeDefinition> types)
+        {
+            return types.SelectMany(type => type.NestedTypes)
+                .SelectMany(type => NestedNames(new[] {type}).Append(type.Name))
+                .ToList();
         }
         
         [Fact]

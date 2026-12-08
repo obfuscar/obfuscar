@@ -103,13 +103,17 @@ namespace ObfuscarTests
         // ── TypeMatch: GenericParameter ──────────────────────────────────────
 
         [Fact]
-        public void TypeMatchGenericParameterMatchesAnything()
+        public void TypeMatchGenericParameterRequiresSameKindAndPosition()
         {
-            // Any type against GenericParameter should match
-            var gp = new MutableGenericParameter("T", null);
-            Assert.True(CallTypeMatch(gp, StringType));
-            Assert.True(CallTypeMatch(StringType, gp));
-            Assert.True(CallTypeMatch(gp, gp));
+            var first = new MutableGenericParameter("T", null);
+            var second = new MutableGenericParameter("U", null) { Position = 1 };
+            var methodParameter = new MutableGenericParameter("M", null) { IsMethodParameter = true };
+
+            Assert.True(CallTypeMatch(first, new MutableGenericParameter("V", null)));
+            Assert.False(CallTypeMatch(first, second));
+            Assert.False(CallTypeMatch(first, methodParameter));
+            Assert.False(CallTypeMatch(first, StringType));
+            Assert.False(CallTypeMatch(StringType, first));
         }
 
         // ── TypeMatch: ArrayType ──────────────────────────────────────────────
@@ -248,35 +252,14 @@ namespace ObfuscarTests
             Assert.False(CallTypeMatch(s1, i1));
         }
 
-        // ── GetGenericParameterCount ──────────────────────────────────────────
-
-        [Fact]
-        public void GetGenericParameterCountForSimpleMethod()
-        {
-            var method = new MethodDefinition("Foo", MethodAttributes.Public, StringType);
-            method.GenericParameters.Add(new MutableGenericParameter("T", null));
-            method.GenericParameters.Add(new MutableGenericParameter("U", null));
-
-            // Non-generic-instance method counts its own GenericParameters
-            var gm = new MutableGenericInstanceMethod(method);
-            Assert.Equal(2, CallGetGenericParameterCount(gm));
-        }
-
         // ── Helper: call private static MethodKey methods via reflection ───────
 
         private static bool CallTypeMatch(MutableTypeReference a, MutableTypeReference b)
         {
-            var method = typeof(MethodKey).GetMethod("TypeMatch",
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static,
-                new[] { typeof(MutableTypeReference), typeof(MutableTypeReference) });
-            return (bool)method.Invoke(null, new object[] { a, b });
-        }
-
-        private static int CallGetGenericParameterCount(MutableMethodReference method)
-        {
-            var m = typeof(MethodKey).GetMethod("GetGenericParameterCount",
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-            return (int)m.Invoke(null, new object[] { method });
+            // Compare the types as parameter types of otherwise equal methods, without type arguments.
+            var left = new MethodDefinition("Foo", MethodAttributes.Public, a);
+            var right = new MethodDefinition("Foo", MethodAttributes.Public, b);
+            return MethodKey.MethodMatch(left, right);
         }
     }
 }

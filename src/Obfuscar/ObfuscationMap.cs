@@ -117,7 +117,8 @@ namespace Obfuscar
                 string lookup = key.ToString();
                 foreach (var kvp in c.Methods)
                 {
-                    if (kvp.Key.ToString() == lookup)
+                    // Generic and non-generic overloads print alike.
+                    if (kvp.Key.Method?.GenericParameters.Count == key.Method?.GenericParameters.Count && kvp.Key.ToString() == lookup)
                     {
                         t = kvp.Value;
                         c.Methods[key] = t;

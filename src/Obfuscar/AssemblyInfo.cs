@@ -425,7 +425,7 @@ namespace Obfuscar
             if (definition?.MainModule != null)
                 CollectCustomAttributeTypeReferences(definition.MainModule.CustomAttributes, typerefs);
 
-            foreach (var typeDef in GetAllTypes())
+            foreach (var typeDef in GetTypesWithReferences())
             {
                 if (typeDef is MutableTypeDefinition type)
                     CollectTypeReferencesFromTypeDefinition(type, typerefs);
@@ -902,10 +902,20 @@ namespace Obfuscar
                 tester.InitializeDecoratorMatches(this);
         }
 
+        // <Module> is never renamed, so GetAllTypes can leave it out, but its code (a module initializer) refers
+        // to members which are renamed.
+        private IEnumerable<LeXtudio.Metadata.Abstractions.ITypeDefinition> GetTypesWithReferences()
+        {
+            var types = GetAllTypes().ToList();
+            if (types.Count > 0)
+                types.AddRange(definition.MainModule.Types.Where(type => type.FullName == "<Module>" && !types.Contains(type)));
+            return types;
+        }
+
         private IEnumerable<object> getMemberReferences()
         {
             var memberReferences = new HashSet<object>();
-            foreach (var typeDef in GetAllTypes())
+            foreach (var typeDef in GetTypesWithReferences())
             {
                 if (typeDef is not MutableTypeDefinition type)
                     continue;
@@ -1111,6 +1121,7 @@ namespace Obfuscar
         }
 
         private const string CompilerGeneratedAttribute = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
+        private const string EmbeddedAttribute = "Microsoft.CodeAnalysis.EmbeddedAttribute";
 
         private static bool HasCompilerGeneratedAttribute(IEnumerable<MutableCustomAttribute> attributes)
         {
@@ -1165,6 +1176,15 @@ namespace Obfuscar
         {
             var descriptor = type.Descriptor;
             var typeDef = descriptor?.TypeDefinition;
+
+            // The compiler adds these types (IsByRefLikeAttribute, NullableAttribute and the like) to assemblies whose
+            // target framework lacks them. The runtime and compilers recognize them by name, so no rule may rename them.
+            if (descriptor?.CustomAttributeTypeFullNames?.Contains(EmbeddedAttribute) == true)
+            {
+                message = "compiler embedded type";
+                return true;
+            }
+
             bool? attribute = typeDef?.MarkedToRename();
             if (attribute != null)
             {

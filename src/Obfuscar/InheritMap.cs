@@ -30,6 +30,7 @@ using System.Diagnostics;
 using System.Text;
 using LeXtudio.Metadata.Abstractions;
 using LeXtudio.Metadata.Mutable;
+using Microsoft.Extensions.Logging;
 using Obfuscar.Helpers;
 
 namespace Obfuscar
@@ -69,6 +70,7 @@ namespace Obfuscar
         // method to group map
         private readonly Dictionary<MethodKey, MethodGroup> methodGroups = new Dictionary<MethodKey, MethodGroup>();
 
+        private readonly HashSet<string> unresolvedTypes = new HashSet<string>(StringComparer.Ordinal);
         private readonly Dictionary<TypeKey, TypeKey[]> baseTypes = new Dictionary<TypeKey, TypeKey[]>();
         private readonly Dictionary<ITypeDefinition, TypeDescriptor> typeDescriptors = new Dictionary<ITypeDefinition, TypeDescriptor>();
         private readonly Dictionary<string, IType> typesByFullName = new Dictionary<string, IType>(StringComparer.Ordinal);
@@ -102,20 +104,21 @@ namespace Obfuscar
                 int j;
 
                 var mutableType = typeInfo.TypeDef as MutableTypeDefinition;
-                MethodKey[] methods = mutableType != null
-                    ? GetVirtualMethods(mutableType)
-                    : Array.Empty<MethodKey>();
-                while (i < methods.Length)
+                bool incomplete = false;
+                var entries = mutableType != null
+                    ? GetVirtualMethods(mutableType, out incomplete)
+                    : new List<VirtualMethod>();
+                while (i < entries.Count)
                 {
                     MethodGroup group;
-                    var left = methods[i];
+                    var left = entries[i].Key;
                     if (!methodGroups.TryGetValue(left, out group))
                         group = null;
 
-                    for (j = i + 1; j < methods.Length; j++)
+                    for (j = i + 1; j < entries.Count; j++)
                     {
-                        var right = methods[j];
-                        if (!MethodsMatch(left, right))
+                        var right = entries[j].Key;
+                        if (!MethodsMatch(entries[i], entries[j]))
                             continue;
 
                         // found an override
@@ -159,18 +162,18 @@ namespace Obfuscar
 
                         // Find the body and declaration MethodKeys in the collected virtual methods
                         // for this type (which includes interface methods from the hierarchy).
-                        MethodKey bodyKey = null, declKey = null;
-                        foreach (var mk in methods)
-                        {
-                            if (bodyKey == null && MethodKey.MethodMatch(mk.Method, impl.MethodBody))
-                                bodyKey = mk;
-                            if (declKey == null && MethodKey.MethodMatch(mk.Method, impl.MethodDeclaration))
-                                declKey = mk;
-                            if (bodyKey != null && declKey != null)
-                                break;
-                        }
+                        MethodKey bodyKey = FindImplemented(entries, impl.MethodBody);
+                        MethodKey declKey = FindImplemented(entries, impl.MethodDeclaration);
 
                         if (bodyKey == null || declKey == null || bodyKey == declKey)
+                            continue;
+
+                        // A private body is bound to its declaration by the MethodImpl entry, so it can have its
+                        // own name. It needs one when the type also has a virtual method of the same signature:
+                        // with a shared name, derived types would override the final body instead of that method.
+                        // An external declaration keeps both names.
+                        if (bodyKey.Method.IsPrivate && IsProjectMethod(declKey) &&
+                            HasNameSake(entries, bodyKey, declKey))
                             continue;
 
                         MethodGroup bodyGroup = methodGroups.TryGetValue(bodyKey, out var bg) ? bg : null;
@@ -196,6 +199,18 @@ namespace Obfuscar
                             implGroup.External = true;
                     }
                 }
+
+                // Unknown means keep: with an unresolved base type or interface, any of these methods can be
+                // bound to it by name.
+                if (incomplete)
+                {
+                    foreach (var entry in entries)
+                    {
+                        if (!methodGroups.TryGetValue(entry.Key, out var group))
+                            group = AddToGroup(new MethodGroup(), entry.Key);
+                        group.External = true;
+                    }
+                }
             }
         }
 
@@ -213,10 +228,62 @@ namespace Obfuscar
             public TypeKey Key { get; }
         }
 
-        static bool MethodsMatch(MethodKey left, MethodKey right)
+        private readonly struct VirtualMethod
         {
-            return MethodKey.MethodMatch(left.Method, right.Method)
-                   || MethodKey.MethodMatch(right.Method, left.Method);
+            public VirtualMethod(MethodKey key, TypeArguments arguments)
+            {
+                Key = key;
+                Arguments = arguments;
+            }
+
+            public MethodKey Key { get; }
+
+            // Type arguments of the declaring type, seen from the type whose methods are collected.
+            public TypeArguments Arguments { get; }
+        }
+
+        static bool MethodsMatch(VirtualMethod left, VirtualMethod right)
+        {
+            return left.Key.Method.Name == right.Key.Method.Name &&
+                   MethodKey.SignatureMatch(left.Key.Method, left.Arguments, right.Key.Method, right.Arguments);
+        }
+
+        private static bool HasNameSake(List<VirtualMethod> methods, MethodKey body, MethodKey declaration)
+        {
+            foreach (var declared in methods)
+            {
+                if (!ReferenceEquals(declared.Key.Method, declaration.Method))
+                    continue;
+
+                foreach (var other in methods)
+                    if (ReferenceEquals(other.Key.Method.DeclaringType, body.Method.DeclaringType) &&
+                        MethodsMatch(declared, other))
+                        return true;
+            }
+
+            return false;
+        }
+
+        // A MethodImpl entry names its declaring type, which tells apart methods of equal name and signature.
+        private static MethodKey FindImplemented(List<VirtualMethod> methods, MutableMethodReference reference)
+        {
+            foreach (var method in methods)
+                if (ReferenceEquals(method.Key.Method, reference))
+                    return method.Key;
+
+            var declaringType = reference.DeclaringType is MutableGenericInstanceType instance
+                ? instance.ElementType
+                : reference.DeclaringType;
+            if (declaringType == null)
+                return null;
+
+            string name = declaringType.GetFullName();
+            foreach (var method in methods)
+                if (method.Key.Method.DeclaringType?.GetFullName() == name &&
+                    MethodKey.MethodMatch(method.Key.Method, reference))
+                    return method.Key;
+
+            return null;
         }
 
         private bool IsProjectMethod(MethodKey method)
@@ -228,7 +295,10 @@ namespace Obfuscar
                 return true;
 
             var declaringType = method.Method?.DeclaringType;
-            return declaringType != null && typesByFullName.ContainsKey(declaringType.GetFullName());
+            // The same full name can also exist in an assembly outside of the project.
+            return declaringType != null &&
+                   typesByFullName.TryGetValue(declaringType.GetFullName(), out var projectType) &&
+                   ReferenceEquals(projectType, declaringType);
         }
 
         TypeKey[] GetBaseTypes(IType type)
@@ -271,7 +341,8 @@ namespace Obfuscar
             }
         }
 
-        private void GetVirtualMethods(HashSet<MethodKey> methods, MutableTypeDefinition type)
+        private void GetVirtualMethods(List<VirtualMethod> methods, MutableTypeDefinition type, TypeArguments arguments,
+            ref bool incomplete)
         {
             if (type == null)
                 return;
@@ -280,43 +351,77 @@ namespace Obfuscar
             {
                 var iface = project.GetTypeDefinition(ifaceRef.InterfaceType) ?? project.Cache.GetTypeDefinition(ifaceRef.InterfaceType);
                 if (iface != null)
-                    GetVirtualMethods(methods, iface);
+                    GetVirtualMethods(methods, iface, ArgumentsOf(ifaceRef.InterfaceType, arguments), ref incomplete);
+                else
+                    ReportUnresolved(ifaceRef.InterfaceType, ref incomplete);
             }
 
             var baseType = project.GetTypeDefinition(type.BaseType) ?? project.Cache.GetTypeDefinition(type.BaseType);
             if (baseType != null)
-                GetVirtualMethods(methods, baseType);
+                GetVirtualMethods(methods, baseType, ArgumentsOf(type.BaseType, arguments), ref incomplete);
+            else if (type.BaseType != null)
+                ReportUnresolved(type.BaseType, ref incomplete);
 
             foreach (var method in type.Methods)
             {
                 if (method.IsVirtual)
-                    methods.Add(new MethodKey(method));
+                    Add(methods, method, arguments);
             }
 
             foreach (var property in type.Properties)
             {
                 if (property.GetMethod != null && property.GetMethod.IsVirtual)
-                    methods.Add(new MethodKey(property.GetMethod));
+                    Add(methods, property.GetMethod, arguments);
 
                 if (property.SetMethod != null && property.SetMethod.IsVirtual)
-                    methods.Add(new MethodKey(property.SetMethod));
+                    Add(methods, property.SetMethod, arguments);
             }
 
             foreach (var evt in type.Events)
             {
                 if (evt.AddMethod != null && evt.AddMethod.IsVirtual)
-                    methods.Add(new MethodKey(evt.AddMethod));
+                    Add(methods, evt.AddMethod, arguments);
 
                 if (evt.RemoveMethod != null && evt.RemoveMethod.IsVirtual)
-                    methods.Add(new MethodKey(evt.RemoveMethod));
+                    Add(methods, evt.RemoveMethod, arguments);
             }
         }
 
-        private MethodKey[] GetVirtualMethods(MutableTypeDefinition type)
+        private List<VirtualMethod> GetVirtualMethods(MutableTypeDefinition type, out bool incomplete)
         {
-            var methods = new HashSet<MethodKey>();
-            GetVirtualMethods(methods, type);
-            return new List<MethodKey>(methods).ToArray();
+            var methods = new List<VirtualMethod>();
+            incomplete = false;
+            GetVirtualMethods(methods, type, null, ref incomplete);
+            return methods;
+        }
+
+        private void ReportUnresolved(MutableTypeReference type, ref bool incomplete)
+        {
+            incomplete = true;
+            string name = type.GetFullName();
+            if (unresolvedTypes.Add(name))
+                LoggerService.Logger.LogWarning(
+                    "Type {Type} is not found in the referenced assemblies. Virtual methods of types which use it keep their names.",
+                    name);
+        }
+
+        // Without type arguments a method is listed once. With them, one entry per instantiation is kept,
+        // as a type can implement the same generic interface several times.
+        private static void Add(List<VirtualMethod> methods, MutableMethodDefinition method, TypeArguments arguments)
+        {
+            if (arguments == null)
+                foreach (var existing in methods)
+                    if (existing.Arguments == null && ReferenceEquals(existing.Key.Method, method))
+                        return;
+
+            methods.Add(new VirtualMethod(new MethodKey(method), arguments));
+        }
+
+        private static TypeArguments ArgumentsOf(MutableTypeReference type, TypeArguments outer)
+        {
+            return type is MutableGenericInstanceType instance
+                ? new TypeArguments(instance.GenericArguments, outer)
+                : null;
         }
 
         MethodGroup AddToGroup(MethodGroup group, MethodKey methodKey)

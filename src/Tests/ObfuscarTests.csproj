@@ -42,9 +42,12 @@
     <Compile Include="CleanPoolTests.cs" />
     <Compile Include="CollectionExpressionTests.cs" />
     <Compile Include="NullDefaultParameterTests.cs" />
+    <Compile Include="NestedBaseTypeTests.cs" />
+    <Compile Include="ReferenceGraphTests.cs" />
     <Compile Include="MetadataPreservationTests.cs" />
     <Compile Include="RegenerateDebugInfoTests.cs" />
     <Compile Include="FieldAccessLevelTests.cs" />
+    <Compile Include="ReadOnlyArrayCollectionExpressionTests.cs" />
     <Compile Include="CompilerGeneratedNestedTypeTests.cs" />
     <Compile Include="CustomAttributeTests.cs" />
     <Compile Include="CustomAttributeNamedArgumentTests.cs" />

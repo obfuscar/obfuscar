@@ -1,0 +1,25 @@
+name: Robustness
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  samples:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout repository (full history + submodules)
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        submodules: true
+
+    - name: Setup .NET 10 SDK
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '10.0.x'
+
+    # Obfuscates the minimal reproductions in robustness/Samples and runs the results.
+    - name: Run samples
+      run: dotnet run --project robustness/Runner -- samples

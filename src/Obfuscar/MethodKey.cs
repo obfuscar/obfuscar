@@ -25,12 +25,30 @@
 #endregion
 
 using System;
+using System.Collections.Generic;
 using MethodAttributes = System.Reflection.MethodAttributes;
 using Obfuscar.Helpers;
 using LeXtudio.Metadata.Mutable;
 
 namespace Obfuscar
 {
+    /// <summary>
+    /// The type arguments of a base type or interface. They may refer to the type parameters of the
+    /// derived type, which <see cref="Outer"/> resolves.
+    /// </summary>
+    sealed class TypeArguments
+    {
+        public TypeArguments(IList<MutableTypeReference> types, TypeArguments outer)
+        {
+            Types = types;
+            Outer = outer;
+        }
+
+        public IList<MutableTypeReference> Types { get; }
+
+        public TypeArguments Outer { get; }
+    }
+
     class MethodKey : NameParamSig, IComparable<MethodKey>
     {
         readonly int hashCode;
@@ -84,6 +102,7 @@ namespace Obfuscar
             return other != null &&
                    hashCode == other.hashCode &&
                    (TypeKey == null ? other.TypeKey == null : TypeKey == other.TypeKey) &&
+                   Method?.GenericParameters.Count == other.Method?.GenericParameters.Count &&
                    Equals((NameParamSig) other);
         }
 
@@ -130,101 +149,128 @@ namespace Obfuscar
             return cmp;
         }
 
-        // taken from https://github.com/mono/mono/blob/master/mcs/tools/linker/Mono.Linker.Steps/TypeMapStep.cs
+        /// <summary>
+        /// Whether a reference points to the candidate definition. A reference repeats the signature of its
+        /// definition, so generic parameters only match generic parameters of the same kind and position.
+        /// </summary>
         internal static bool MethodMatch(MutableMethodDefinition candidate, MutableMethodReference method)
         {
-            //if (!candidate.IsVirtual)
-            //    return false;
+            return candidate.Name == method.Name && SignatureMatch(candidate, null, method, null);
+        }
 
-            if (candidate.Name != method.Name)
+        /// <summary>
+        /// Whether two methods have the same signature once the type arguments of the declaring types,
+        /// as seen from a common derived type, are substituted for their type parameters.
+        /// </summary>
+        internal static bool SignatureMatch(MutableMethodReference a, TypeArguments aArguments,
+            MutableMethodReference b, TypeArguments bArguments)
+        {
+            // A generic method instance may carry no signature of its own.
+            if (a is MutableGenericInstanceMethod aInstance)
+                a = aInstance.ElementMethod;
+            if (b is MutableGenericInstanceMethod bInstance)
+                b = bInstance.ElementMethod;
+
+            if (a.GenericParameters.Count != b.GenericParameters.Count)
                 return false;
 
-            if (candidate.GenericParameters.Count != GetGenericParameterCount(method))
+            if (a.Parameters.Count != b.Parameters.Count)
                 return false;
 
-            if (!TypeMatch(candidate.ReturnType, method.ReturnType))
+            if (!TypeMatch(a.ReturnType, aArguments, b.ReturnType, bArguments))
                 return false;
 
-            if (candidate.Parameters.Count != method.Parameters.Count)
-                return false;
-
-            for (int i = 0; i < candidate.Parameters.Count; i++)
-                if (!TypeMatch(candidate.Parameters[i].ParameterType, method.Parameters[i].ParameterType))
+            for (int i = 0; i < a.Parameters.Count; i++)
+                if (!TypeMatch(a.Parameters[i].ParameterType, aArguments, b.Parameters[i].ParameterType, bArguments))
                     return false;
 
             return true;
         }
 
-        private static int GetGenericParameterCount(MutableMethodReference method)
+        private static bool TypeMatch(MutableTypeReference a, TypeArguments aArguments,
+            MutableTypeReference b, TypeArguments bArguments)
         {
-            return method is MutableGenericInstanceMethod generic
-                ? generic.ElementMethod.GenericParameters.Count
-                : method.GenericParameters.Count;
-        }
+            Substitute(ref a, ref aArguments);
+            Substitute(ref b, ref bArguments);
 
-        private static bool TypeMatch(MutableGenericInstanceType a, MutableGenericInstanceType b)
-        {
-            if (!TypeMatch(a.ElementType, b.ElementType))
-                return false;
-
-            if (a.GenericArguments.Count != b.GenericArguments.Count)
-                return false;
-
-            if (a.GenericArguments.Count == 0)
-                return true;
-
-            for (int i = 0; i < a.GenericArguments.Count; i++)
-                if (!TypeMatch(a.GenericArguments[i], b.GenericArguments[i]))
-                    return false;
-
-            return true;
-        }
-
-        private static bool TypeMatch(MutableTypeReference a, MutableTypeReference b)
-        {
             if (a == null || b == null)
                 return a == b;
 
-            if (a is MutableGenericParameter || b is MutableGenericParameter)
-                return true;
+            if (a is MutableGenericParameter pa)
+                return b is MutableGenericParameter pb &&
+                       pa.IsMethodParameter == pb.IsMethodParameter && pa.Position == pb.Position;
+            if (b is MutableGenericParameter)
+                return false;
 
             if (a is MutableGenericInstanceType ga)
             {
-                if (b is not MutableGenericInstanceType gb)
+                if (b is not MutableGenericInstanceType gb ||
+                    !TypeMatch(ga.ElementType, null, gb.ElementType, null) ||
+                    ga.GenericArguments.Count != gb.GenericArguments.Count)
                     return false;
-                return TypeMatch(ga, gb);
+
+                for (int i = 0; i < ga.GenericArguments.Count; i++)
+                    if (!TypeMatch(ga.GenericArguments[i], aArguments, gb.GenericArguments[i], bArguments))
+                        return false;
+
+                return true;
             }
+
             if (b is MutableGenericInstanceType)
                 return false;
 
             if (a is MutableArrayType aa)
-            {
-                if (b is not MutableArrayType ab)
-                    return false;
-                return aa.Rank == ab.Rank && TypeMatch(aa.ElementType, ab.ElementType);
-            }
+                return b is MutableArrayType ab && aa.Rank == ab.Rank &&
+                       TypeMatch(aa.ElementType, aArguments, ab.ElementType, bArguments);
             if (b is MutableArrayType)
                 return false;
 
             if (a is MutableByReferenceType bra)
-            {
-                if (b is not MutableByReferenceType brb)
-                    return false;
-                return TypeMatch(bra.ElementType, brb.ElementType);
-            }
+                return b is MutableByReferenceType brb &&
+                       TypeMatch(bra.ElementType, aArguments, brb.ElementType, bArguments);
             if (b is MutableByReferenceType)
                 return false;
 
-            if (a is MutablePointerType pa)
-            {
-                if (b is not MutablePointerType pb)
-                    return false;
-                return TypeMatch(pa.ElementType, pb.ElementType);
-            }
+            if (a is MutablePointerType ptra)
+                return b is MutablePointerType ptrb &&
+                       TypeMatch(ptra.ElementType, aArguments, ptrb.ElementType, bArguments);
             if (b is MutablePointerType)
                 return false;
 
+            // Modifiers and function pointers wrap types, so their type parameters need substitution too.
+            if (a is MutableModifiedType ma)
+                return b is MutableModifiedType mb && ma.IsRequired == mb.IsRequired &&
+                       TypeMatch(ma.Modifier, null, mb.Modifier, null) &&
+                       TypeMatch(ma.ElementType, aArguments, mb.ElementType, bArguments);
+            if (b is MutableModifiedType)
+                return false;
+
+            if (a is MutableFunctionPointerType fa)
+            {
+                if (b is not MutableFunctionPointerType fb ||
+                    fa.Signature.CallingConvention != fb.Signature.CallingConvention ||
+                    fa.Signature.ParameterTypes.Count != fb.Signature.ParameterTypes.Count ||
+                    !TypeMatch(fa.Signature.ReturnType, aArguments, fb.Signature.ReturnType, bArguments))
+                    return false;
+
+                for (int i = 0; i < fa.Signature.ParameterTypes.Count; i++)
+                    if (!TypeMatch(fa.Signature.ParameterTypes[i], aArguments, fb.Signature.ParameterTypes[i], bArguments))
+                        return false;
+
+                return true;
+            }
+
             return a.GetFullName() == b.GetFullName();
+        }
+
+        private static void Substitute(ref MutableTypeReference type, ref TypeArguments arguments)
+        {
+            while (arguments != null && type is MutableGenericParameter parameter && !parameter.IsMethodParameter &&
+                   parameter.Position < arguments.Types.Count)
+            {
+                type = arguments.Types[parameter.Position];
+                arguments = arguments.Outer;
+            }
         }
     }
 }

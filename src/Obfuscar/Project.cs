@@ -389,6 +389,14 @@ namespace Obfuscar
                         }
                     }
 
+                    // Assemblies which reference each other have no dependency order: take one as it is.
+                    if (toRemoved.Count == 0)
+                    {
+                        toRemoved.Add(pool[0]);
+                        if (!result.Contains(pool[0].Item))
+                            result.Add(pool[0].Item);
+                    }
+
                     foreach (var remove in toRemoved)
                     {
                         pool.Remove(remove);
@@ -469,7 +477,8 @@ namespace Obfuscar
                 foreach (MutableAssemblyNameReference nameRef in info.Definition.MainModule.AssemblyReferences)
                 {
                     AssemblyInfo reference;
-                    if (assemblyMap.TryGetValue(nameRef.Name, out reference))
+                    // An assembly can list itself as a reference.
+                    if (assemblyMap.TryGetValue(nameRef.Name, out reference) && reference != info)
                     {
                         info.References.Add(reference);
                         reference.ReferencedBy.Add(info);

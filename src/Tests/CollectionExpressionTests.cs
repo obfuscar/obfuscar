@@ -25,7 +25,9 @@ namespace ObfuscarTests
                 @"<Var name='HidePrivateApi' value='true' />" +
                 @"<Var name='HideStrings' value='true' />" +
                 @"<Var name='ReuseNames' value='false' />" +
-                @"<Module file='$(InPath){2}AssemblyWithCollectionExpression.dll' />" +
+                @"<Module file='$(InPath){2}AssemblyWithCollectionExpression.dll'>" +
+                @"<SkipMethod type='TestClasses.CollectionExpressionUser' name='Test' />" +
+                @"</Module>" +
                 @"</Obfuscator>", TestHelper.InputPath, outputPath, Path.DirectorySeparatorChar);
 
             TestHelper.BuildAndObfuscate(
@@ -50,16 +52,15 @@ namespace ObfuscarTests
             // Enumerate types (will throw if field references are broken)
             Type[] types = assembly.GetTypes();
 
-            // Invoke entry point to exercise collection expression code path
+            // Invoke Test, which is kept by SkipMethod while the containing type may be renamed.
+            MethodInfo test = null;
             foreach (var type in types)
             {
-                var method = type.GetMethod("Test", BindingFlags.Public | BindingFlags.Static);
-                if (method != null)
-                {
-                    var result = method.Invoke(null, Array.Empty<object>());
-                    Assert.Equal("ok", result);
-                }
+                test = test ?? type.GetMethod("Test", BindingFlags.Public | BindingFlags.Static);
             }
+
+            Assert.NotNull(test);
+            Assert.Equal("ok", test.Invoke(null, Array.Empty<object>()));
         }
     }
 }

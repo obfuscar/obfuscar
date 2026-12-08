@@ -635,7 +635,9 @@ namespace Obfuscar
                 return;
             }
 
-            var newName = Project.Settings.ReuseNames
+            // Named arguments of an attribute find a field by name alone, so the fields of attribute types
+            // cannot share a name, neither with each other nor with those of a base type.
+            var newName = Project.Settings.ReuseNames && !IsCustomAttributeType(field.DeclaringType as TypeDefinition)
                 ? nameGroup.GetNext()
                 : NameMaker.UniqueName(_uniqueMemberNameIndex++);
 
@@ -1312,9 +1314,22 @@ namespace Obfuscar
             Mapping.UpdateProperty(propertyKey, ObfuscationStatus.Renamed, newName);
         }
 
-        private static bool IsCustomAttributeType(TypeDefinition type)
+        private bool IsCustomAttributeType(TypeDefinition type)
         {
-            return type?.BaseType != null && type.BaseType.Name.EndsWith("Attribute", StringComparison.Ordinal);
+            while (type?.BaseType != null)
+            {
+                if (type.BaseType.GetFullName() == "System.Attribute")
+                    return true;
+
+                var baseType = Project.GetTypeDefinition(type.BaseType) ?? Project.Cache.GetTypeDefinition(type.BaseType);
+                // The name is all there is to go by when the base type cannot be resolved.
+                if (baseType == null)
+                    return type.BaseType.Name.EndsWith("Attribute", StringComparison.Ordinal);
+
+                type = baseType;
+            }
+
+            return false;
         }
 
         private void UpdateCustomAttributeNamedArgumentMemberName(TypeKey attributeType, string oldName, string newName, bool isField)
@@ -1748,22 +1763,28 @@ namespace Obfuscar
         {
             var nameGroups = new HashSet<NameGroup>();
 
+            // Members of one group can spell the signature differently: a type parameter in a generic base type
+            // is a concrete type in an override. A new name has to be free for every spelling in every type of the
+            // chains, or it can collide there with a method of the same instantiated signature.
+            var signatures = new HashSet<ParamSig>();
+            var relatedTypes = new HashSet<TypeKey>();
             foreach (MethodKey methodKey in methodKeys)
             {
-                ParamSig sig = new ParamSig(methodKey.Method);
+                signatures.Add(new ParamSig(methodKey.Method));
 
-                // Include the declaring type and its base chain for this concrete signature.
-                var relatedTypes = new HashSet<TypeKey> { methodKey.TypeKey };
+                // Include the declaring type and its base chain.
+                relatedTypes.Add(methodKey.TypeKey);
                 var bases = Project.InheritMap.GetBaseTypes(methodKey.TypeKey);
                 if (bases != null)
                 {
                     foreach (TypeKey baseType in bases)
                         relatedTypes.Add(baseType);
                 }
-
-                foreach (TypeKey typeKey in relatedTypes)
-                    nameGroups.Add(GetNameGroup(baseSigNames, typeKey, sig));
             }
+
+            foreach (TypeKey typeKey in relatedTypes)
+            foreach (ParamSig sig in signatures)
+                nameGroups.Add(GetNameGroup(baseSigNames, typeKey, sig));
 
             return nameGroups.ToArray();
         }

@@ -307,10 +307,36 @@ namespace Obfuscar
                 assembly = Resolve(new MutableAssemblyNameReference(scopeName, new Version(0, 0, 0, 0)));
             }
 
-            var def = assembly?.MainModule?.GetType(type.FullName);
+            var def = FindType(assembly, type.FullName);
             // Cache result (may be null)
             _typeResolveCache[type] = def;
             return def;
+        }
+
+        // Reference assemblies such as netstandard.dll, and facades such as System.Runtime.dll of the shared
+        // framework, define nothing and forward their types to other assemblies.
+        private MutableTypeDefinition FindType(MutableAssemblyDefinition assembly, string fullName)
+        {
+            var visited = new HashSet<MutableAssemblyDefinition>();
+            while (assembly?.MainModule != null && visited.Add(assembly))
+            {
+                var definition = assembly.MainModule.GetType(fullName);
+                if (definition != null)
+                    return definition;
+
+                // A nested type is forwarded together with its outermost type.
+                int slash = fullName.IndexOf('/');
+                string outermost = slash < 0 ? fullName : fullName.Substring(0, slash);
+                var forwarder = assembly.MainModule.ExportedTypes.Find(exported =>
+                    exported.Scope is MutableAssemblyNameReference &&
+                    (string.IsNullOrEmpty(exported.Namespace) ? exported.Name : exported.Namespace + "." + exported.Name) == outermost);
+                if (forwarder == null)
+                    return null;
+
+                assembly = Resolve((MutableAssemblyNameReference) forwarder.Scope);
+            }
+
+            return null;
         }
     }
 }
