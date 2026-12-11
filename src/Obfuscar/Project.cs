@@ -539,6 +539,55 @@ namespace Obfuscar
             return fileName;
         }
 
+        private HashSet<string> unsafeAccessorTargets;
+
+        /// <summary>
+        /// Whether a method with UnsafeAccessorAttribute names this member of this type. The runtime binds it by
+        /// name, so the member cannot be renamed.
+        /// </summary>
+        internal bool IsUnsafeAccessorTarget(string typeFullName, string memberName)
+        {
+            if (unsafeAccessorTargets == null)
+            {
+                var targets = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var info in AssemblyList)
+                {
+                    foreach (var typeDef in info.GetAllTypes())
+                    {
+                        if (typeDef is not MutableTypeDefinition type)
+                            continue;
+
+                        foreach (var method in type.Methods)
+                        {
+                            var attribute = method.CustomAttributes.FirstOrDefault(a =>
+                                a.AttributeTypeName == "System.Runtime.CompilerServices.UnsafeAccessorAttribute");
+                            if (attribute == null || method.Parameters.Count == 0)
+                                continue;
+
+                            // The first parameter is the type whose member is accessed.
+                            var target = method.Parameters[0].ParameterType;
+                            while (true)
+                            {
+                                if (target is MutableByReferenceType byReference)
+                                    target = byReference.ElementType;
+                                else if (target is MutableGenericInstanceType instance)
+                                    target = instance.ElementType;
+                                else
+                                    break;
+                            }
+
+                            var name = attribute.Properties.FirstOrDefault(p => p.Name == "Name")?.Argument.Value as string;
+                            targets.Add(target.GetFullName() + "::" + (name ?? method.Name));
+                        }
+                    }
+                }
+
+                unsafeAccessorTargets = targets;
+            }
+
+            return unsafeAccessorTargets.Contains(typeFullName + "::" + memberName);
+        }
+
         internal AssemblyInfo GetAssemblyInfoByName(string name)
         {
             if (name == null)

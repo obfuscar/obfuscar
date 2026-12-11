@@ -309,6 +309,26 @@ namespace Obfuscar
             return new List<TypeKey>(baseTypes).ToArray();
         }
 
+        private static string WithoutArguments(string name)
+        {
+            if (name.IndexOf('<') < 0)
+                return name;
+
+            var result = new StringBuilder(name.Length);
+            int depth = 0;
+            foreach (char c in name)
+            {
+                if (c == '<')
+                    depth++;
+                else if (c == '>')
+                    depth--;
+                else if (depth == 0)
+                    result.Append(c);
+            }
+
+            return result.ToString();
+        }
+
         private void CollectBaseTypes(IType type, HashSet<TypeKey> baseTypes, HashSet<string> visited)
         {
             if (type == null)
@@ -324,7 +344,8 @@ namespace Obfuscar
                     if (string.IsNullOrEmpty(ifaceName))
                         continue;
 
-                    if (typesByFullName.TryGetValue(ifaceName, out var ifaceType))
+                    // The name of a generic instance lists its type arguments; the definition has none.
+                    if (typesByFullName.TryGetValue(WithoutArguments(ifaceName), out var ifaceType))
                         CollectBaseTypes(ifaceType, baseTypes, visited);
 
                     baseTypes.Add(new TypeKey(ifaceName));
@@ -334,7 +355,7 @@ namespace Obfuscar
             var baseTypeName = type.BaseTypeFullName;
             if (!string.IsNullOrEmpty(baseTypeName) && baseTypeName != "System.Object")
             {
-                if (typesByFullName.TryGetValue(baseTypeName, out var baseType))
+                if (typesByFullName.TryGetValue(WithoutArguments(baseTypeName), out var baseType))
                     CollectBaseTypes(baseType, baseTypes, visited);
 
                 baseTypes.Add(new TypeKey(baseTypeName));

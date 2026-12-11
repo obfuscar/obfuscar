@@ -1247,6 +1247,12 @@ namespace Obfuscar
         public bool ShouldSkip(MethodKey method, InheritMap map, bool keepPublicApi, bool hidePrivateApi,
             bool markedOnly, out string message)
         {
+            if (project.IsUnsafeAccessorTarget(method.TypeKey.Fullname, method.Method.Name))
+            {
+                message = "accessed by name through UnsafeAccessor";
+                return true;
+            }
+
             if (method.Method.IsRuntime)
             {
                 message = "runtime method";
@@ -1280,8 +1286,30 @@ namespace Obfuscar
                     message = "skipping events";
                     return !project.Settings.RenameEvents;
                 }
-                message = "special name";
-                return true;
+                // The explicit implementation of an accessor can be a lone method without a property. It is
+                // bound by its MethodImpl entry and renamed with the interface method, so it follows the usual rules.
+                if (method.Method.IsPrivate && method.Method.IsVirtual && method.Method.IsFinal)
+                {
+                    string name = method.Method.Name;
+                    name = name.Substring(name.LastIndexOf('.') + 1);
+                    if (name.StartsWith("get_") || name.StartsWith("set_"))
+                    {
+                        message = "skipping properties";
+                        if (!project.Settings.RenameProperties)
+                            return true;
+                    }
+                    else if (name.StartsWith("add_") || name.StartsWith("remove_"))
+                    {
+                        message = "skipping events";
+                        if (!project.Settings.RenameEvents)
+                            return true;
+                    }
+                }
+                else
+                {
+                    message = "special name";
+                    return true;
+                }
             }
 
             return ShouldSkipParams(method, map, keepPublicApi, hidePrivateApi, markedOnly, out message);
@@ -1386,6 +1414,12 @@ namespace Obfuscar
         public bool ShouldSkip(FieldKey field, InheritMap map, bool keepPublicApi, bool hidePrivateApi, bool markedOnly,
             out string message)
         {
+            if (project.IsUnsafeAccessorTarget(field.TypeKey.Fullname, field.Name))
+            {
+                message = "accessed by name through UnsafeAccessor";
+                return true;
+            }
+
             var fieldAttributes = field.Field?.Attributes ?? 0;
             if ((fieldAttributes & System.Reflection.FieldAttributes.RTSpecialName) != 0 && field.Name == "value__")
             {

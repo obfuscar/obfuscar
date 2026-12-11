@@ -46,6 +46,8 @@ class Program
         Check("ref-readonly-override-in-generic-base", () => new IntLookup<string>().Find(1) == null);
         Check("override-with-the-signature-of-a-final-method", () => RunClock());
         Check("function-pointer-parameter", () => Pointers.Run());
+        Check("unsafe-accessor", () => UnsafeAccessors.Run());
+        Check("generic-base-with-instantiated-signature", () => { new MenuHandler().Run(); return true; });
         Console.WriteLine($"SUMMARY {total - failures}/{total}");
     }
 
@@ -273,4 +275,38 @@ static unsafe class Pointers
     {
         public static int Apply<TValue>(TValue value, delegate*<TValue, TValue> f) => (int)(object)f(value);
     }
+}
+
+class Secret
+{
+    private int value = 41;
+    private int Next() => value + 1;
+    private static string Name => "secret";
+}
+
+static class UnsafeAccessors
+{
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "value")]
+    static extern ref int Value(Secret secret);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "Next")]
+    static extern int Next(Secret secret);
+
+    [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "get_Name")]
+    static extern string Name(Secret secret);
+
+    public static bool Run() => Value(new Secret()) == 41 && Next(new Secret()) == 42 && Name(null) == "secret";
+}
+
+// In MenuHandler, TPlatform is object, so Connect has the signature of OnDisconnect.
+abstract class Handler<TVirtual, TPlatform>
+{
+    protected virtual void Connect(TPlatform view) { }
+    private protected virtual void OnDisconnect(object view) { }
+    public void Run() { OnDisconnect(null); }
+}
+
+class MenuHandler : Handler<int, object>
+{
+    private protected override void OnDisconnect(object view) { }
 }

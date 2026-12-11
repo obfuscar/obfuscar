@@ -78,7 +78,7 @@ static class Verifier
                         }
                     });
 
-                    if (!method.IsAbstract && !method.ContainsGenericParameters && !type.ContainsGenericParameters &&
+                    if (!method.IsAbstract && !typeof(Delegate).IsAssignableFrom(type) && !method.ContainsGenericParameters && !type.ContainsGenericParameters &&
                         (method.Attributes & MethodAttributes.PinvokeImpl) == 0)
                         Try($"{member} body", () => RuntimeHelpers.PrepareMethod(method.MethodHandle));
                 }

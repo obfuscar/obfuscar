@@ -23,10 +23,16 @@ static class Program
 
         if (args is ["samples"])
             return Samples();
+        if (args is ["publicapi", "samples"])
+            return PublicApiSamples();
+        if (args is ["publicapi", var directory])
+            return PublicApiCorpus(Path.GetFullPath(directory));
         if (args is ["corpus", var input])
             return Corpus(Path.GetFullPath(input));
+        if (args is ["packages"])
+            return Packages();
 
-        Console.Error.WriteLine("usage: Runner samples | Runner corpus <directory with dll files>");
+        Console.Error.WriteLine("usage: Runner samples | Runner packages | Runner corpus <directory with dll files>");
         return 2;
     }
 
@@ -93,6 +99,96 @@ static class Program
         return failed == 0 ? 0 : 1;
     }
 
+    // With KeepPublicApi, the members which other assemblies bind to must keep their names and signatures.
+    static string PublicApiSettings => "<Var name='KeepPublicApi' value='true'/><Var name='HidePrivateApi' value='true'/>";
+
+    static IEnumerable<string> Lost(string original, string obfuscated)
+    {
+        var before = Surface.Read(original);
+        var after = Surface.Read(obfuscated);
+        return before.Where(line => !after.Contains(line));
+    }
+
+    static int PublicApiSamples()
+    {
+        BuildTool();
+        var build = Build("PublicApi", "Lib");
+        var output = Path.Combine(work, "run", "public-api");
+        Directory.CreateDirectory(output);
+        var result = Obfuscate(build, output, PublicApiSettings + Search(NetReference()), [Path.Combine(build, "Lib.dll")], Path.Combine(output, "obfuscar.xml"));
+        if (result.Code != 0)
+        {
+            Console.WriteLine("== public-api: obfuscation failed\n" + result.Output);
+            return 1;
+        }
+
+        var lost = Lost(Path.Combine(build, "Lib.dll"), Path.Combine(output, "Lib.dll")).ToList();
+        Console.WriteLine($"== public-api: {lost.Count} lost");
+        foreach (var line in lost)
+            Console.WriteLine("   LOST " + line);
+        var check = Exec("dotnet", 90, typeof(Program).Assembly.Location, "verify", Path.Combine(output, "Lib.dll"), build);
+        if (check.Code != 0)
+            Console.WriteLine("   LOAD " + check.Output.Split('\n')[0]);
+        return lost.Count == 0 && check.Code == 0 ? 0 : 1;
+    }
+
+    static int PublicApiCorpus(string input)
+    {
+        BuildTool();
+        var self = typeof(Program).Assembly.Location;
+        var key = Path.Combine(root, "src", "Tests", "Input", "SigningKey.snk");
+        var netReference = NetReference();
+        var standard20 = NetStandard20Reference();
+        var standard21 = NetStandard21Reference();
+        var results = new ConcurrentDictionary<string, string[]>();
+        int skipped = 0, failed = 0, assessed = 0;
+        Parallel.ForEach(Directory.GetFiles(input, "*.dll"), new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 2) }, file =>
+        {
+            var name = Path.GetFileName(file);
+            if (Exec("dotnet", 90, self, "verify", file, input).Code != 0)
+            {
+                Interlocked.Increment(ref skipped);
+                return;
+            }
+
+            var directory = Path.Combine(work, "publicapi", name);
+            Directory.CreateDirectory(directory);
+            var text = System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(file));
+            var reference = text.Contains(".NETStandard,Version=v2.0") ? standard20
+                : text.Contains(".NETStandard,Version=v2.1") ? standard21
+                : netReference;
+            var obfuscation = Obfuscate(input, directory, PublicApiSettings + $"<Var name='KeyFile' value='{SecurityElement.Escape(key)}'/>" + Search(reference) + Search(input), [file], Path.Combine(directory, "obfuscar.xml"));
+            if (obfuscation.Code != 0)
+            {
+                Interlocked.Increment(ref failed);
+                return;
+            }
+
+            Interlocked.Increment(ref assessed);
+            try
+            {
+                var lost = Lost(file, Path.Combine(directory, name)).ToArray();
+                if (lost.Length > 0)
+                    results[name] = lost;
+            }
+            catch (Exception e)
+            {
+                results[name] = [$"<surface> {e.GetType().Name}: {e.Message}"];
+            }
+        });
+
+        foreach (var (name, lost) in results.OrderBy(r => r.Key, StringComparer.Ordinal))
+        {
+            Console.WriteLine($"== {name}: {lost.Length} lost");
+            foreach (var line in lost.Take(8))
+                Console.WriteLine("   LOST " + line);
+        }
+
+        Console.WriteLine($"Compared {assessed}, skipped {skipped}, tool failed {failed}.");
+        Console.WriteLine($"Assemblies with lost public members: {results.Count}");
+        return results.IsEmpty ? 0 : 1;
+    }
+
     static string Search(string path) => $"<AssemblySearchPath path='{SecurityElement.Escape(path)}'/>";
 
     static string Build(string sample, string project)
@@ -141,6 +237,34 @@ static class Program
     // Obfuscates every assembly of a directory on its own and checks that all types, signatures,
     // attributes and non-generic method bodies still resolve. Assemblies that fail before
     // obfuscation cannot be assessed and are skipped.
+    // Real assemblies that exposed defects too large to reduce to a source sample. They are downloaded from
+    // nuget.org at test time and never committed.
+    static readonly (string Id, string Version, string Reason)[] Pinned =
+    [
+        ("Stride.QuickGraph", "3.7.0", "generic base types and interfaces of a deep algorithm hierarchy"),
+    ];
+
+    static int Packages()
+    {
+        var directory = Path.Combine(work, "packages");
+        Directory.CreateDirectory(directory);
+        using var client = new HttpClient();
+        foreach (var (id, version, reason) in Pinned)
+        {
+            Console.WriteLine($"Downloading {id} {version} ({reason})");
+            var lower = id.ToLowerInvariant();
+            var bytes = client.GetByteArrayAsync($"https://api.nuget.org/v3-flatcontainer/{lower}/{version}/{lower}.{version}.nupkg").GetAwaiter().GetResult();
+            using var archive = new System.IO.Compression.ZipArchive(new MemoryStream(bytes));
+            var libraries = archive.Entries.Where(e => e.FullName.StartsWith("lib/") && e.FullName.EndsWith(".dll")).ToList();
+            var folder = libraries.Select(e => e.FullName.Split('/')[1]).Distinct()
+                .OrderByDescending(f => f == "netstandard2.0").ThenByDescending(f => f, StringComparer.Ordinal).First();
+            foreach (var entry in libraries.Where(e => e.FullName.Split('/')[1] == folder))
+                System.IO.Compression.ZipFileExtensions.ExtractToFile(entry, Path.Combine(directory, entry.Name), true);
+        }
+
+        return Corpus(directory);
+    }
+
     static int Corpus(string input)
     {
         BuildTool();

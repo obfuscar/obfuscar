@@ -23,3 +23,11 @@ jobs:
     # Obfuscates the minimal reproductions in robustness/Samples and runs the results.
     - name: Run samples
       run: dotnet run --project robustness/Runner -- samples
+
+    # Downloads pinned packages from nuget.org (never committed) whose defects are too large to reduce to a sample.
+    - name: Run pinned packages
+      run: dotnet run --project robustness/Runner -- packages
+
+    # Compares the public API of the samples before and after obfuscation with KeepPublicApi.
+    - name: Run public API samples
+      run: dotnet run --project robustness/Runner -- publicapi samples

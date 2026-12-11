@@ -31,3 +31,16 @@ with their dependencies, for example copies from the NuGet cache. Never commit t
 A `broken` result is a candidate, not a confirmed defect: a missing dependency or a mismatching reference
 assembly can also cause it. Reduce it to a case in `Samples/Regressions` before fixing it. The corpus
 mode needs the netstandard.library 2.0.3 package in the NuGet cache; running the samples first restores it.
+
+## Pinned packages
+
+```bash
+dotnet run --project robustness/Runner -- packages
+```
+
+Downloads the packages listed in `Pinned` (`Runner/Program.cs`) from nuget.org, runs the corpus check on their
+libraries, and runs in CI. Use it for a defect that only a large real assembly triggers and that could not be
+reduced to a source sample. Give each entry the reason, and confirm that the check fails without the fix.
+
+Public API check of the samples (`KeepPublicApi=true`): `dotnet run --project robustness/Runner -- publicapi samples`.
+For a directory of assemblies: `publicapi <directory>`.

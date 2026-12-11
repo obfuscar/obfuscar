@@ -1670,6 +1670,12 @@ namespace Obfuscar
                 // This prevents collisions when a group mixes generic placeholders and specialized signatures.
                 NameGroup[] nameGroups = GetNameGroups(baseSigNames, @group.Methods);
 
+                // The names of a group are one: a member which keeps its name for the public API keeps the whole
+                // group, whichever member is processed first. Explicit implementations are bound by their
+                // MethodImpl entries, so they can still be renamed (CanSkipPublicApiMethodOnly).
+                if (skipRename == null && !@group.External && @group.Methods.Any(IsKeptPublicApi))
+                    skipRename = "KeepPublicApi option in configuration";
+
                 if (@group.External)
                 {
                     skipRename = "external base class or interface";
@@ -1746,6 +1752,35 @@ namespace Obfuscar
             }
         }
 
+        // Whether the public API rule keeps the name of a method, or of the property or event it belongs to.
+        private bool IsKeptPublicApi(MethodKey method)
+        {
+            var info = Project.GetAssemblyInfoByName(method.TypeKey.Scope);
+            if (info == null)
+                return false;
+
+            const string KeepPublicApi = "KeepPublicApi option in configuration";
+            var settings = Project.Settings;
+            string reason;
+            if (method.Method.DeclaringType is MutableTypeDefinition declaring)
+            {
+                foreach (var prop in declaring.Properties)
+                    if (ReferenceEquals(prop.GetMethod, method.Method) || ReferenceEquals(prop.SetMethod, method.Method))
+                        return info.ShouldSkip(new PropertyKey(method.TypeKey, prop), Project.InheritMap,
+                                   settings.KeepPublicApi, settings.HidePrivateApi, settings.MarkedOnly, out reason) &&
+                               reason == KeepPublicApi;
+
+                foreach (var evt in declaring.Events)
+                    if (ReferenceEquals(evt.AddMethod, method.Method) || ReferenceEquals(evt.RemoveMethod, method.Method))
+                        return info.ShouldSkip(new EventKey(method.TypeKey, evt), Project.InheritMap,
+                                   settings.KeepPublicApi, settings.HidePrivateApi, settings.MarkedOnly, out reason) &&
+                               reason == KeepPublicApi;
+            }
+
+            return info.ShouldSkip(method, Project.InheritMap, settings.KeepPublicApi, settings.HidePrivateApi,
+                       settings.MarkedOnly, out reason) && reason == KeepPublicApi;
+        }
+
         private static bool CanSkipPublicApiMethodOnly(MethodGroup group, string skipRename)
         {
             return group.HasMethodImplementations &&
@@ -1755,7 +1790,8 @@ namespace Obfuscar
 
         private static bool CanRenameMethodImplementationMember(MethodGroup group, string skipRename, MethodKey method)
         {
-            return CanSkipPublicApiMethodOnly(group, skipRename) && !method.Method.IsPublic();
+            // Only the explicit implementation can be renamed alone: other members of the group are matched by name.
+            return CanSkipPublicApiMethodOnly(group, skipRename) && method.Method.IsPrivate;
         }
 
         NameGroup[] GetNameGroups(Dictionary<TypeKey, Dictionary<ParamSig, NameGroup>> baseSigNames,
@@ -1781,6 +1817,13 @@ namespace Obfuscar
                         relatedTypes.Add(baseType);
                 }
             }
+
+            // Types which are generic, or have a generic base type or interface, see the signatures of their methods
+            // with type arguments in place of type parameters. Which signatures coincide then is not known here,
+            // so within these types a name is also unique for each number of parameters.
+            if (relatedTypes.Any(type => type.Fullname != null && type.Fullname.IndexOf('`') >= 0))
+                foreach (var count in signatures.Select(sig => sig.Count).Distinct().ToList())
+                    signatures.Add(new ParamSig(new[] {"*" + count}));
 
             foreach (TypeKey typeKey in relatedTypes)
             foreach (ParamSig sig in signatures)

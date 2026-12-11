@@ -42,14 +42,14 @@ namespace ObfuscarTests
             Assert.True(File.Exists(Path.Combine(output, "CycleB.dll")));
         }
 
-        private static string NewDirectory()
+        internal static string NewDirectory()
         {
             string path = Path.GetFullPath(TestHelper.OutputPath);
             Directory.CreateDirectory(path);
             return path;
         }
 
-        private static string Compile(string directory, string name, string source, params string[] references)
+        internal static string Compile(string directory, string name, string source, params string[] references)
         {
             string path = Path.Combine(directory, name + ".dll");
             var compilation = CSharpCompilation.Create(name,
@@ -61,11 +61,13 @@ namespace ObfuscarTests
             return path;
         }
 
-        private static string Obfuscate(string input, params string[] modules)
+        internal static string Obfuscate(string input, params string[] modules) => Obfuscate(input, false, modules);
+
+        internal static string Obfuscate(string input, bool keepPublicApi, params string[] modules)
         {
             string output = NewDirectory();
             string xml = $"<Obfuscator><Var name='InPath' value='{input}' /><Var name='OutPath' value='{output}' />" +
-                         "<Var name='KeepPublicApi' value='false' /><Var name='HidePrivateApi' value='true' />" +
+                         "<Var name='KeepPublicApi' value='" + (keepPublicApi ? "true" : "false") + "' /><Var name='HidePrivateApi' value='true' />" +
                          string.Concat(modules.Select(m => $"<Module file='{Path.Combine(input, m + ".dll")}' />")) +
                          "</Obfuscator>";
             TestHelper.Obfuscate(xml);
