@@ -63,11 +63,14 @@ namespace ObfuscarTests
 
         internal static string Obfuscate(string input, params string[] modules) => Obfuscate(input, false, modules);
 
-        internal static string Obfuscate(string input, bool keepPublicApi, params string[] modules)
+        internal static string Obfuscate(string input, bool keepPublicApi, params string[] modules) =>
+            Obfuscate(input, keepPublicApi, true, modules);
+
+        internal static string Obfuscate(string input, bool keepPublicApi, bool hidePrivateApi, params string[] modules)
         {
             string output = NewDirectory();
             string xml = $"<Obfuscator><Var name='InPath' value='{input}' /><Var name='OutPath' value='{output}' />" +
-                         "<Var name='KeepPublicApi' value='" + (keepPublicApi ? "true" : "false") + "' /><Var name='HidePrivateApi' value='true' />" +
+                         "<Var name='KeepPublicApi' value='" + (keepPublicApi ? "true" : "false") + "' /><Var name='HidePrivateApi' value='" + (hidePrivateApi ? "true" : "false") + "' />" +
                          string.Concat(modules.Select(m => $"<Module file='{Path.Combine(input, m + ".dll")}' />")) +
                          "</Obfuscator>";
             TestHelper.Obfuscate(xml);

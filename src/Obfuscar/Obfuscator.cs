@@ -1727,6 +1727,13 @@ namespace Obfuscar
                 LoggerService.Logger.LogDebug("Group {0} is already named but method {1} needs to be skipped", 
                     groupName, methodKey);
 
+                // The reasons for skipping may differ within a group, which does not matter when all of its
+                // members keep their names. An explicit implementation is bound by its MethodImpl entries, so
+                // it keeps its name alone.
+                if (@group.Methods.All(m => Mapping.GetMethod(m).Status == ObfuscationStatus.Skipped) ||
+                    (@group.HasMethodImplementations && !@group.External && methodKey.Method.IsPrivate))
+                    return;
+
                 var message =
                     new StringBuilder(
                             "Inconsistent virtual method obfuscation state detected. Abort. Please review the following methods,")
