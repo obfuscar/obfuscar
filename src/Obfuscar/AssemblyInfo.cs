@@ -1122,6 +1122,7 @@ namespace Obfuscar
 
         private const string CompilerGeneratedAttribute = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
         private const string EmbeddedAttribute = "Microsoft.CodeAnalysis.EmbeddedAttribute";
+        private const string IgnoresAccessChecksToAttribute = "System.Runtime.CompilerServices.IgnoresAccessChecksToAttribute";
 
         private static bool HasCompilerGeneratedAttribute(IEnumerable<MutableCustomAttribute> attributes)
         {
@@ -1182,6 +1183,13 @@ namespace Obfuscar
             if (descriptor?.CustomAttributeTypeFullNames?.Contains(EmbeddedAttribute) == true)
             {
                 message = "compiler embedded type";
+                return true;
+            }
+
+            // The runtime finds this attribute by name: it lifts the access checks of the assemblies it lists.
+            if (descriptor?.FullName == IgnoresAccessChecksToAttribute)
+            {
+                message = "recognized by the runtime";
                 return true;
             }
 

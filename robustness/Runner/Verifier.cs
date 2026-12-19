@@ -20,6 +20,7 @@ static class Verifier
 
         try
         {
+            TokenCheck.Run(path, errors);
             Check(context.LoadFromAssemblyPath(Path.GetFullPath(path)), errors);
         }
         catch (Exception e)

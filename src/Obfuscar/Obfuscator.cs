@@ -1703,18 +1703,32 @@ namespace Obfuscar
 
                 @group.Name = groupName;
 
-                // set up methods to be renamed
-                foreach (MethodKey m in @group.Methods)
-                    if (skipRename == null || CanRenameMethodImplementationMember(@group, skipRename, m))
-                        Mapping.UpdateMethod(m, ObfuscationStatus.WillRename, groupName);
-                    else
-                        Mapping.UpdateMethod(m, ObfuscationStatus.Skipped, skipRename);
-
                 // make sure the classes' name groups are updated
                 foreach (NameGroup t in nameGroups)
                 {
                     t.Add(groupName);
                 }
+
+                // set up methods to be renamed
+                foreach (MethodKey m in @group.Methods)
+                    if (skipRename == null || CanRenameMethodImplementationMember(@group, skipRename, m))
+                    {
+                        // An explicit implementation is bound by its MethodImpl entry, so its name is free. With type
+                        // arguments it can have the signature of a class method of the group, and the two must not share a
+                        // name then.
+                        var name = groupName;
+                        if (skipRename == null && @group.HasMethodImplementations && !@group.External && m.Method.IsPrivate &&
+                            @group.Methods.Any(x => SharesNameSpaceWith(m, x)))
+                        {
+                            name = NameGroup.GetNext(nameGroups);
+                            foreach (NameGroup t in nameGroups)
+                                t.Add(name);
+                        }
+
+                        Mapping.UpdateMethod(m, ObfuscationStatus.WillRename, name);
+                    }
+                    else
+                        Mapping.UpdateMethod(m, ObfuscationStatus.Skipped, skipRename);
             }
             else if (skipRename != null)
             {
@@ -1757,6 +1771,37 @@ namespace Obfuscar
                               m.StatusText == groupName),
                     "If the method isn't skipped, and the group already has a name...method should have one too.");
             }
+        }
+
+        // Whether a class method, declared in the type of an explicit implementation or in one of its base types,
+        // could receive the same signature as the explicit implementation once type arguments are in place.
+        private bool SharesNameSpaceWith(MethodKey explicitImplementation, MethodKey other)
+        {
+            if (other.Method.IsPrivate || (other.Method.DeclaringType as MutableTypeDefinition)?.IsInterface != false)
+                return false;
+
+            if (other.TypeKey.Equals(explicitImplementation.TypeKey))
+                return true;
+
+            var bases = Project.InheritMap.GetBaseTypes(explicitImplementation.TypeKey);
+            return bases != null && bases.Any(b => WithoutArguments(b.Fullname) == WithoutArguments(other.TypeKey.Fullname));
+        }
+
+        private static string WithoutArguments(string name)
+        {
+            var result = new StringBuilder(name.Length);
+            int depth = 0;
+            foreach (char c in name)
+            {
+                if (c == '<')
+                    depth++;
+                else if (c == '>')
+                    depth--;
+                else if (depth == 0)
+                    result.Append(c);
+            }
+
+            return result.ToString();
         }
 
         // Whether the public API rule keeps the name of a method, or of the property or event it belongs to.
