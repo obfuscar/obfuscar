@@ -621,7 +621,7 @@ namespace Obfuscar
         {
             string sig = field.FieldType.GetFullName();
             var fieldKey = new FieldKey(typeKey, sig, field.Name, field, field.Attributes);
-            NameGroup nameGroup = GetNameGroup(nameGroups, sig);
+            NameGroup nameGroup = GetNameGroup(nameGroups, NeedsUniqueFieldNames(field, info) ? string.Empty : sig);
 
             // skip filtered fields
             string skip;
@@ -644,6 +644,15 @@ namespace Obfuscar
             LoggerService.Logger.LogDebug("Renaming field {0} in type {1} to {2}", field.Name, typeKey, newName);
             RenameField(info, fieldKey, field, newName);
             nameGroup.Add(newName);
+        }
+
+        // Fields of different types may share a name, but ILVerify, crossgen2 and NativeAOT look up a member
+        // reference to a field by name alone (issue #630). Only fields of generic types and fields used by
+        // another assembly need a member reference; all others are accessed by their definition.
+        private static bool NeedsUniqueFieldNames(FieldDefinition field, AssemblyInfo info)
+        {
+            return field.DeclaringType is TypeDefinition { GenericParameters.Count: > 0 } ||
+                   info.ReferencedBy.Any(reference => reference != info);
         }
 
         private void RenameField(AssemblyInfo info, FieldKey fieldKey, FieldDefinition field, string newName)

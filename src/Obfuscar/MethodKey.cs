@@ -187,7 +187,7 @@ namespace Obfuscar
             return true;
         }
 
-        private static bool TypeMatch(MutableTypeReference a, TypeArguments aArguments,
+        internal static bool TypeMatch(MutableTypeReference a, TypeArguments aArguments,
             MutableTypeReference b, TypeArguments bArguments)
         {
             Substitute(ref a, ref aArguments);

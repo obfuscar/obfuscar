@@ -119,7 +119,12 @@ static class TokenCheck
 
         if (handle.Kind == HandleKind.MemberReference)
         {
-            var kind = reader.GetMemberReference((MemberReferenceHandle)handle).GetKind();
+            var member = reader.GetMemberReference((MemberReferenceHandle)handle);
+            var kind = member.GetKind();
+            // Compilers use the definition token here. Tools which look up fields by name alone would pick
+            // the wrong one of several fields with the same name (issue #630).
+            if (member.Parent.Kind == HandleKind.TypeDefinition)
+                return $"{kind} {reader.GetString(member.Name)} of this module is accessed by a member reference";
             if (fieldOpcode && kind != MemberReferenceKind.Field)
                 return "member reference is a method, used as a field";
             if (methodOpcode && kind != MemberReferenceKind.Method)

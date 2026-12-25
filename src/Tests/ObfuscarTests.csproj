@@ -47,6 +47,7 @@
     <Compile Include="PublicInterfaceExplicitImplementationTests.cs" />
     <Compile Include="CorpusRegressionTests.cs" />
     <Compile Include="GenericIlOperandTests.cs" />
+    <Compile Include="FieldReferenceTests.cs" />
     <Compile Include="MetadataPreservationTests.cs" />
     <Compile Include="RegenerateDebugInfoTests.cs" />
     <Compile Include="FieldAccessLevelTests.cs" />

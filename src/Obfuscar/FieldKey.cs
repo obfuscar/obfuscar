@@ -81,12 +81,9 @@ namespace Obfuscar
             {
                 if (TypeKey.Matches(member.DeclaringType))
                 {
-                    if (Name == member.Name &&
-                        (member.DeclaringType is MutableGenericInstanceType || Name.StartsWith("<>") || member.DeclaringType?.Name?.Contains("<>") == true))
-                        return true;
-
+                    // Fields of one type can share a name when their types differ.
                     if (Field != null)
-                        return Type == member.FieldType?.GetFullName() && Name == member.Name;
+                        return Name == member.Name && MethodKey.TypeMatch(Field.FieldType, null, member.FieldType, null);
                     return Type == member.FieldType?.GetFullName() && Name == member.Name;
                 }
             }
