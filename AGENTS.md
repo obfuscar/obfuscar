@@ -48,6 +48,8 @@ Two packages are released from two repositories, always in this order:
   on macOS, are for tests only.
 - Signing, and pushing to nuget.org, each need the maintainer's own yes in the session that does it. A yes relayed by
   another session does not count.
+- `pack.all.bat` signs as well, in both repositories. It only packs when `CI=true` is set, so set that until signing is
+  approved.
 - Do not use `dist.all.bat publish` of the metadata library: it pushes without stopping for the checks below.
 
 ### Steps
@@ -66,5 +68,7 @@ nuget.org needs time to index a new metadata package. To go on without waiting, 
 - Every package has the version of the tag, without a prerelease suffix, and no file of an older version is in the folder.
 - The commit recorded in the package or its assemblies is the tagged commit.
 - `dotnet nuget verify --all` passes for every package.
+- `Obfuscar.Console.exe` inside the `Obfuscar` package has a valid Authenticode signature (3.0.4 and 3.0.5 shipped
+  without one).
 - The `LeXtudio.Metadata.Mutable.dll` inside the Obfuscar packages has the expected version.
 - All tests pass on Windows, or the maintainer has accepted each known failure.
